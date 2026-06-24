@@ -5,8 +5,22 @@ RSpec.describe "Api::Expenses", type: :request do
   let!(:transport_category) { Category.create!(name: "Transport") }
 
   describe "GET /api/expenses" do
-  let!(:expense1) { Expense.create!(description: "Lunch", amount: 100.00, category: food_category, date: Date.today) }
-  let!(:expense2) { Expense.create!(description: "Taxi", amount: 50.00, category: transport_category, date: Date.today) }
+    let!(:newer_date_expense) do
+      Expense.create!(
+        description: "Lunch",
+        amount: 100.00,
+        category: food_category,
+        date: Date.today
+      )
+    end
+    let!(:older_date_expense) do
+      Expense.create!(
+        description: "Taxi",
+        amount: 50.00,
+        category: transport_category,
+        date: Date.yesterday
+      )
+    end
 
     it "returns all expenses with category information" do
       get "/api/expenses"
@@ -16,12 +30,36 @@ RSpec.describe "Api::Expenses", type: :request do
       expect(json.length).to eq(2)
     end
 
-    it "returns expenses in descending order by created_at" do
+    it "returns expenses in descending order by expense date" do
       get "/api/expenses"
 
       json = JSON.parse(response.body)
-      expect(json.first["id"]).to eq(expense2.id)
-      expect(json.last["id"]).to eq(expense1.id)
+      expect(json.first["id"]).to eq(newer_date_expense.id)
+      expect(json.last["id"]).to eq(older_date_expense.id)
+    end
+
+    it "filters expenses by expense date when year and month are provided" do
+      filtered_expense = Expense.create!(
+        description: "Backdated lunch",
+        amount: 25.00,
+        category: food_category,
+        date: Date.current.beginning_of_month
+      )
+      filtered_expense.update_columns(created_at: 2.months.ago, updated_at: 2.months.ago)
+
+      out_of_range_expense = Expense.create!(
+        description: "Old taxi",
+        amount: 30.00,
+        category: transport_category,
+        date: Date.current.prev_month.end_of_month
+      )
+      out_of_range_expense.update_columns(created_at: Date.current, updated_at: Date.current)
+
+      get "/api/expenses", params: { year: Date.current.year, month: Date.current.month }
+
+      json = JSON.parse(response.body)
+      expect(json.map { |expense| expense["id"] }).to include(filtered_expense.id)
+      expect(json.map { |expense| expense["id"] }).not_to include(out_of_range_expense.id)
     end
   end
 
